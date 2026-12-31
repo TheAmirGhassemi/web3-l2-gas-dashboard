@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web3 L2 Gas &amp; RPC Dashboard</title>
+  <style>
+    :root { --bg:#0a0a0c; --card:#131317; --border:#26262e; --text:#f4f1ea; --muted:#9b9992; --accent:#c6a87c; --ok:#4ade80; --bad:#f87171; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); padding:2rem 1rem; }
+    .wrap { max-width:920px; margin:0 auto; }
+    header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1rem; margin-bottom:1.5rem; }
+    h1 { margin:0; font-size:1.6rem; }
+    .sub { color:var(--muted); margin:.25rem 0 0; font-size:.9rem; }
+    button { background:var(--card); color:var(--text); border:1px solid var(--accent); padding:.5rem 1rem; border-radius:8px; cursor:pointer; font-weight:600; }
+    button:hover { background:#1d1a14; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:1rem; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:1.25rem; }
+    .card-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:.75rem; }
+    .name { font-weight:700; font-size:1.05rem; }
+    .dot { width:9px; height:9px; border-radius:50%; background:var(--muted); display:inline-block; }
+    .metric { display:flex; justify-content:space-between; padding:.3rem 0; border-top:1px solid #1e1e26; font-size:.92rem; }
+    .metric span:first-child { color:var(--muted); }
+    .val { font-family: ui-monospace, SFMono-Regular, monospace; color:var(--accent); }
+    footer { color:var(--muted); font-size:.8rem; margin-top:2rem; text-align:center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Web3 L2 Gas &amp; RPC Dashboard</h1>
+        <p class="sub">Live gas fees, block height, and RPC response time across Ethereum &amp; Layer-2 networks.</p>
+      </div>
+      <button id="refresh">Refresh</button>
+    </header>
+    <div class="grid" id="grid"></div>
+    <footer id="updated">Fetching live RPC status…</footer>
+  </div>
+  <script>
+    const CHAINS = [
+      { name: "Ethereum", chainId: 1, rpc: "https://ethereum-rpc.publicnode.com" },
+      { name: "Base", chainId: 8453, rpc: "https://mainnet.base.org" },
+      { name: "Arbitrum One", chainId: 42161, rpc: "https://arb1.arbitrum.io/rpc" },
+      { name: "Optimism", chainId: 10, rpc: "https://mainnet.optimism.io" },
+      { name: "Ink Chain", chainId: 57073, rpc: "https://rpc-gel.inkonchain.com" },
+    ];
+
+    async function rpc(url, method) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: [] }),
+      });
+      const json = await res.json();
+      if (json.error) throw new Error(json.error.message);
+      return json.result;
+    }
+
+    async function loadChain(chain) {
+      const start = performance.now();
+      try {
+        const [gasHex, blockHex] = await Promise.all([
+          rpc(chain.rpc, "eth_gasPrice"),
+          rpc(chain.rpc, "eth_blockNumber"),
+        ]);
+        const latency = Math.round(performance.now() - start);
+        const gwei = (Number(BigInt(gasHex)) / 1e9).toFixed(4);
+        const block = parseInt(blockHex, 16).toLocaleString();
+        return { ...chain, ok: true, gwei, block, latency };
+      } catch (err) {
+        return { ...chain, ok: false, error: err.message };
+      }
+    }
+
+    async function refresh() {
+      const grid = document.getElementById("grid");
+      grid.innerHTML = CHAINS.map(c =>
+        `<div class="card"><div class="card-top"><span class="name">${c.name}</span><span class="dot"></span></div><div style="color:var(--muted);font-size:.9rem">Loading…</div></div>`
+      ).join("");
+      const results = await Promise.all(CHAINS.map(loadChain));
+      grid.innerHTML = results.map(r => r.ok
+        ? `<div class="card">
+            <div class="card-top"><span class="name">${r.name}</span><span class="dot" style="background:var(--ok)" title="Online"></span></div>
+            <div class="metric"><span>Chain ID</span><span class="val">${r.chainId}</span></div>
+            <div class="metric"><span>Gas Price</span><span class="val">${r.gwei} Gwei</span></div>
+            <div class="metric"><span>Latest Block</span><span class="val">#${r.block}</span></div>
+            <div class="metric"><span>RPC Latency</span><span class="val">${r.latency} ms</span></div>
+          </div>`
+        : `<div class="card">
+            <div class="card-top"><span class="name">${r.name}</span><span class="dot" style="background:var(--bad)" title="Unavailable"></span></div>
+            <div style="color:var(--bad);font-size:.85rem">RPC unavailable</div>
+          </div>`
+      ).join("");
+      document.getElementById("updated").textContent = "Last updated: " + new Date().toLocaleTimeString();
+    }
+
+    document.getElementById("refresh").addEventListener("click", refresh);
+    refresh();
+  </script>
+</body>
+</html>
